@@ -135,11 +135,24 @@ async function handle(req:Request){try{
   if(!validMs(b.duration_ms))fail('阅读时长无效');
   await DB.prepare("UPDATE participants SET training_duration_ms=COALESCE(training_duration_ms,?),completion_status=CASE WHEN completion_status='training' THEN 'tasks' ELSE completion_status END WHERE participant_id=?").bind(b.duration_ms,p.participant_id).run();return json({ok:true});
  }
+ if(b.action==='revise'){
+  const t=tasks.find((t:any)=>t.task_id===b.task_id),saved=answers.find((a:any)=>a.task_id===b.task_id);
+  if(p.completion_status!=='tasks'||!t||!saved)fail('当前阶段不能修改该题',409);
+  const score=b.adoption_score;if(!Number.isInteger(score)||score<1||score>taskScalePoints(snapshot))fail('评分必须为1—'+taskScalePoints(snapshot));
+  const start:any=await DB.prepare('SELECT started_ms FROM task_starts WHERE participant_id=? AND task_id=?').bind(p.participant_id,t.task_id).first();
+  if(!start||saved.timeout||p.time_limit_ms!==null&&Date.now()-Number(start.started_ms)>=p.time_limit_ms)fail('本题作答时限已结束，原答案已保留',409);
+  if(typeof b.expected_saved_at!=='string')fail('缺少原答案版本');
+  // Keep first-submission timing intact. A CAS prevents stale tabs from overwriting a later answer.
+  await DB.prepare(`UPDATE responses SET adoption_score=?,missing=0,server_saved_at=? WHERE participant_id=? AND task_id=? AND server_saved_at=? AND EXISTS(SELECT 1 FROM participants p WHERE p.participant_id=responses.participant_id AND p.completion_status='tasks')`).bind(score,new Date(Math.max(Date.now(),Date.parse(saved.server_saved_at)+1)).toISOString(),p.participant_id,t.task_id,b.expected_saved_at).run();
+  const answer:any=await DB.prepare('SELECT * FROM responses WHERE participant_id=? AND task_id=?').bind(p.participant_id,t.task_id).first();
+  if(answer.adoption_score!==score)fail('答案已在其他页面更新，请重新载入',409);
+  return json({ok:true,answer,next:null});
+ }
  if(b.action==='begin'){
-  const t=tasks[answers.length];if(!t||t.task_id!==b.task_id||p.completion_status!=='tasks')fail('题目顺序无效');
+  const t=tasks.find((t:any)=>t.task_id===b.task_id),saved=answers.find((a:any)=>a.task_id===b.task_id);if(!t||(!saved&&tasks[answers.length]?.task_id!==b.task_id)||p.completion_status!=='tasks')fail('题目顺序无效');
   await DB.prepare('INSERT OR IGNORE INTO task_starts (participant_id,task_id,started_ms) VALUES (?,?,?)').bind(p.participant_id,t.task_id,Date.now()).run();
   const start:any=await DB.prepare('SELECT started_ms FROM task_starts WHERE participant_id=? AND task_id=?').bind(p.participant_id,t.task_id).first();
-  return json({started_ms:start.started_ms,remaining_ms:p.time_limit_ms===null?null:Math.max(0,p.time_limit_ms-(Date.now()-start.started_ms))});
+  return json({started_ms:start.started_ms,remaining_ms:p.time_limit_ms===null?null:Math.max(0,p.time_limit_ms-(Date.now()-start.started_ms)),answer:saved||null});
  }
  if(b.action==='demographics'){
   if(answers.length!==tasks.length)fail('请先完成正式任务');

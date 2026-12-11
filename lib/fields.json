@@ -7,7 +7,7 @@
   {
     "field": "response_time_seconds",
     "label": "单题作答时间（秒）",
-    "coding": "response_time_ms / 1000，不包含上传等待"
+    "coding": "response_time_ms / 1000；返回修改不覆盖首次提交时长"
   },
   {
     "field": "participant_id",
@@ -132,12 +132,12 @@
   {
     "field": "response_time_ms",
     "label": "本次页面作答时长",
-    "coding": "毫秒，浏览器计时；刷新后从重新呈现开始"
+    "coding": "首次提交前客户端计时（毫秒），不含上传等待；返回修改答案不覆盖此时长"
   },
   {
     "field": "server_elapsed_ms",
     "label": "服务器题目经过时长",
-    "coding": "毫秒，从首次请求该题至收到提交，包含网络和刷新间隔"
+    "coding": "服务端题目首次开始至首次提交的间隔（毫秒）；返回不重置"
   },
   {
     "field": "timeout",
@@ -167,7 +167,7 @@
   {
     "field": "server_saved_at",
     "label": "服务器保存时间",
-    "coding": "UTC ISO8601"
+    "coding": "该答案最近一次服务端保存时间（首次提交或返回修改）"
   },
   {
     "field": "animation_duration_ms",

@@ -29,10 +29,10 @@ async function handle(req:Request){try{
  }catch(e:any){return json({error:e.status?e.message:'操作暂时失败，请重试'},e.status||500)}}
 const previewScript=`
 S.taskScalePoints=PREVIEW_CONFIG.taskScalePoints;S.preview=true;S.pid='PREVIEW';S.code='主试预览';S.study=PREVIEW_CONFIG.study;S.version=PREVIEW_CONFIG.version;S.pressure=PREVIEW_CONFIG.pressure;S.material=PREVIEW_CONFIG.material;S.tasks=DATA[S.material].tasks;S.answers=[];S.idx=0;
-api=async function(action,payload={}){if(action==='begin')return {task_id:payload.task_id,remaining_ms:S.pressure==='high'?30000:null};if(action==='answer')return {ok:true,answer:{...payload},next:null};return {ok:true}};
+const previewStarts={};
+api=async function(action,payload={}){if(action==='begin'){previewStarts[payload.task_id]??=Date.now();return {task_id:payload.task_id,started_ms:previewStarts[payload.task_id],remaining_ms:S.pressure==='high'?Math.max(0,30000-(Date.now()-previewStarts[payload.task_id])):null,answer:S.answers.find(a=>a.task_id===payload.task_id)||null}}if(action==='answer'||action==='revise')return {ok:true,answer:{...payload,server_saved_at:new Date().toISOString()},next:null};return {ok:true}};
 start=async function(){loadTraining()};acceptConsent=async function(){loadTraining()};
 showDone=function(){$('doneId').textContent='预览结束，未保存任何被试记录。';page('done')};
-const originalSaveTask=saveTask;saveTask=async function(score,timeout){if(S.busy)return;S.busy=true;clearInterval(S.timerId);stopAdviceAnimation();S.answers.push({task_id:S.tasks[S.idx].task_id,adoption_score:score});S.idx=S.answers.length;S.busy=false;if(S.idx<S.tasks.length)await renderTask();else page('demographics')};
 applyInstructions(PREVIEW_CONFIG.instructions);
 S.aiQuestions=PREVIEW_CONFIG.aiVariables;
 renderDemographics(PREVIEW_CONFIG.demographics);
