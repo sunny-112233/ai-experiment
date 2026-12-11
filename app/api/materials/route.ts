@@ -1,4 +1,4 @@
-import {instructionsFor} from '../../../lib/instructions';
+import {instructionsFor,taskScalePoints} from '../../../lib/instructions';
 import {env,withRequest} from '#runtime';
 import {BASE_VERSION,defaultPackage,draftState,packageFor,validatePackage,checkAdmin,editablePackage} from '../../../lib/material-versions';
 import html from '../../../lib/experiment-html';
@@ -23,12 +23,12 @@ async function handle(req:Request){try{
  const display=editablePackage(p);
  // A sandboxed, entirely local simulation. No participant session is created.
  let out=html;const a=out.search(/(?:const|let) DATA=/),end=out.indexOf('const DEFAULT_INSTRUCTIONS=',a);if(a<0||end<0)throw new Error('Preview template invalid');out=out.slice(0,a)+'let DATA='+JSON.stringify(display.studies[b.study]).replace(/</g,'\\u003c')+';\n'+out.slice(end);
- const init=`\nconst PREVIEW_CONFIG=${JSON.stringify({study:b.study,version:b.version,material,stage:b.stage||'training',pressure:b.pressure==='high'?'high':'none',aiVariables:display.aiVariables,demographics:p.demographics,instructions:instructionsFor(display,b.study)}).replace(/</g,'\\u003c')};\n`+previewScript;
+ const init=`\nconst PREVIEW_CONFIG=${JSON.stringify({study:b.study,version:b.version,material,stage:b.stage||'training',pressure:b.pressure==='high'?'high':'none',aiVariables:display.aiVariables,demographics:p.demographics,taskScalePoints:taskScalePoints(display),instructions:instructionsFor(display,b.study)}).replace(/</g,'\\u003c')};\n`+previewScript;
  out=out.replace('</script>',init+'</script>').replaceAll('云端测试版','主试预览 · 不保存作答');return json({html:out})}
  return json({error:'操作无效'},400)
  }catch(e:any){return json({error:e.status?e.message:'操作暂时失败，请重试'},e.status||500)}}
 const previewScript=`
-S.preview=true;S.pid='PREVIEW';S.code='主试预览';S.study=PREVIEW_CONFIG.study;S.version=PREVIEW_CONFIG.version;S.pressure=PREVIEW_CONFIG.pressure;S.material=PREVIEW_CONFIG.material;S.tasks=DATA[S.material].tasks;S.answers=[];S.idx=0;
+S.taskScalePoints=PREVIEW_CONFIG.taskScalePoints;S.preview=true;S.pid='PREVIEW';S.code='主试预览';S.study=PREVIEW_CONFIG.study;S.version=PREVIEW_CONFIG.version;S.pressure=PREVIEW_CONFIG.pressure;S.material=PREVIEW_CONFIG.material;S.tasks=DATA[S.material].tasks;S.answers=[];S.idx=0;
 api=async function(action,payload={}){if(action==='begin')return {task_id:payload.task_id,remaining_ms:S.pressure==='high'?30000:null};if(action==='answer')return {ok:true,answer:{...payload},next:null};return {ok:true}};
 start=async function(){loadTraining()};acceptConsent=async function(){loadTraining()};
 showDone=function(){$('doneId').textContent='预览结束，未保存任何被试记录。';page('done')};

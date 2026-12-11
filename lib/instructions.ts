@@ -36,4 +36,5 @@ export const INSTRUCTION_LABELS = {
   "thanks": "完成页感谢正文",
   "contact": "完成页联系说明"
 };
-export function instructionsFor(p:any,study:number){return {...DEFAULT_INSTRUCTIONS,...p.instructions?.shared,...p.instructions?.studies?.[study]};}
+export function taskScalePoints(p:any){return p.taskScalePoints===6?6:7}
+export function instructionsFor(p:any,study:number){const value={...DEFAULT_INSTRUCTIONS,...p.instructions?.shared,...p.instructions?.studies?.[study]};if(taskScalePoints(p)===6){value.task=value.task.replace(/7表示非常同意/g,'6表示非常同意').replace(/1[—至~～-]7/g,'1—6').replace(/七点/g,'六点');value.task+=' 1—3分表示偏向不采纳，4—6分表示偏向采纳。'}return value;}

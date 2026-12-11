@@ -1,4 +1,4 @@
-import {instructionsFor} from '../../../lib/instructions';
+import {instructionsFor,taskScalePoints} from '../../../lib/instructions';
 import {GROUPS,RECRUITMENT_BATCH,recruitmentState} from '../../../lib/recruitment';
 import {activePackage,packageFor,participantMaterial,editablePackage,checkAdmin} from '../../../lib/material-versions';
 import {env,withRequest} from '#runtime';
@@ -27,7 +27,7 @@ async function saveAnswerFast(DB:any,b:any){
   if(b.advice_fully_visible_at!==null&&!Number.isFinite(Date.parse(b.advice_fully_visible_at)))fail('回复时间无效');
   const elapsed=Date.now()-p.question_started_ms;
   const timed=!!b.timeout||(p.time_limit_ms!==null&&(elapsed>p.time_limit_ms+2000||b.response_time_ms>=p.time_limit_ms));
-  const score=timed?null:b.adoption_score;if(!timed&&(!Number.isInteger(score)||score<1||score>7))fail('评分必须为1—7');
+  const score=timed?null:b.adoption_score;if(!timed&&(!Number.isInteger(score)||score<1||score>taskScalePoints(snapshot)))fail('评分必须为1—'+taskScalePoints(snapshot));
   statements.push(DB.prepare(`INSERT OR IGNORE INTO responses (participant_id,task_id,source_question_no,task_domain,task_position,scenario,ai_advice,advice_correctness,adoption_score,response_time_ms,server_elapsed_ms,timeout,missing,task_presented_at,advice_fully_visible_at,client_submitted_at,server_saved_at,animation_duration_ms,primary_outcome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(p.participant_id,t.task_id,t.source_no,t.domain,position+1,t.scenario,t.advice,t.advice_correctness??null,score,b.response_time_ms,elapsed,timed?1:0,score===null?1:0,b.task_presented_at,b.advice_fully_visible_at,b.client_submitted_at,new Date().toISOString(),900,t.primary_outcome===undefined||t.primary_outcome===null?null:(t.primary_outcome?1:0)));
  }
  const next=tasks[position+(duplicate?0:1)];
@@ -83,7 +83,7 @@ async function handle(req:Request){try{
   }
   if(b.detail_participant_id!==undefined){
    if(typeof b.detail_participant_id!=='string')fail('被试编号无效');
-   const person:any=await DB.prepare('SELECT * FROM participants WHERE participant_id=?').bind(b.detail_participant_id).first();if(!person)fail('记录不存在',404);delete person.token_hash;delete person.rowid;person.participant_code=await codeFor(DB,person.participant_id);
+   const person:any=await DB.prepare('SELECT * FROM participants WHERE participant_id=?').bind(b.detail_participant_id).first();if(!person)fail('记录不存在',404);delete person.token_hash;delete person.rowid;person.task_scale_points=taskScalePoints(await packageFor(DB,person.material_version));person.participant_code=await codeFor(DB,person.participant_id);
    const records=await DB.prepare('SELECT * FROM responses WHERE participant_id=? ORDER BY task_position').bind(person.participant_id).all();return json({participant:person,answers:records.results});
   }
   const f=b.filters||{};const conditions:string[]=[],args:any[]=[];
@@ -97,14 +97,14 @@ async function handle(req:Request){try{
    if(b.participant_ids!==undefined&&(!Array.isArray(b.participant_ids)||b.participant_ids.length>2000||b.participant_ids.some((v:any)=>typeof v!=='string')))fail('被试选择无效');
    const chosen=b.participant_ids?new Set(b.participant_ids):null;
    const rows:any[]=r.results.filter((x:any)=>!chosen||chosen.has(x.participant_id));const codeMap=new Map();
-   for(const row of rows){if(!codeMap.has(row.participant_id))codeMap.set(row.participant_id,await codeFor(DB,row.participant_id));row.participant_code=codeMap.get(row.participant_id);row.response_time_seconds=row.response_time_ms/1000}
+   for(const row of rows){if(!codeMap.has(row.participant_id))codeMap.set(row.participant_id,await codeFor(DB,row.participant_id));row.participant_code=codeMap.get(row.participant_id);row.response_time_seconds=row.response_time_ms/1000;row.task_scale_points=taskScalePoints(await packageFor(DB,row.material_version))}
    if(b.export==='responses')return json(rows);
    const people:any[]=(await DB.prepare('SELECT p.* FROM participants p'+where+' ORDER BY p.started_at DESC,p.rowid DESC').bind(...args).all()).results.filter((x:any)=>!chosen||chosen.has(x.participant_id));
    for(const p of people){p.participant_code=codeMap.get(p.participant_id)||await codeFor(DB,p.participant_id);delete p.token_hash;const demo=JSON.parse(p.demographics||'{}');for(const field of ['sex','age','education'])if(demo[field]!==undefined)p[field]=demo[field];const quiz=JSON.parse(p.knowledge_quiz||'[]');quiz.forEach((v:any,i:number)=>p['quiz_'+(i+1)]=v)}
    const snapshots=await Promise.all(people.map(p=>packageFor(DB,p.material_version)));
    const extraKeys=new Set<string>(['group_id','ai_variables']);
-   people.forEach((p,i)=>{const snapshot=snapshots[i];for(const f of snapshot.demographics){const source=f.id==='edu'?'education':f.id;const key=['sex','age','education'].includes(source)?source:'demo_'+source;p[key]=JSON.parse(p.demographics||'{}')[source]??null;extraKeys.add(key);}const own=participantMaterial(snapshot,p);const quiz=JSON.parse(p.knowledge_quiz||'[]');own.quiz.forEach((q:any,j:number)=>{const id=q.id||'legacy_'+(j+1);p['quiz_'+id]=quiz[j]??null;extraKeys.add('quiz_'+id)});const vars=JSON.parse(p.ai_variables||'{}');for(const q of snapshot.aiVariables||[]){p['ai_'+q.id]=vars[q.id]??null;extraKeys.add('ai_'+q.id)}});
-   const baseKeys=['participant_code','participant_id','study','training_domain','training_type','questionnaire_version','time_pressure','time_limit_ms','material_version','recruitment_batch','mode','started_at','training_duration_ms','completion_status','completed_at','sex','age','education','quiz_1','quiz_2','quiz_3','quiz_4','quiz_5',...extraKeys];
+   people.forEach((p,i)=>{const snapshot=snapshots[i];p.task_scale_points=taskScalePoints(snapshot);for(const f of snapshot.demographics){const source=f.id==='edu'?'education':f.id;const key=['sex','age','education'].includes(source)?source:'demo_'+source;p[key]=JSON.parse(p.demographics||'{}')[source]??null;extraKeys.add(key);}const own=participantMaterial(snapshot,p);const quiz=JSON.parse(p.knowledge_quiz||'[]');own.quiz.forEach((q:any,j:number)=>{const id=q.id||'legacy_'+(j+1);p['quiz_'+id]=quiz[j]??null;extraKeys.add('quiz_'+id)});const vars=JSON.parse(p.ai_variables||'{}');for(const q of snapshot.aiVariables||[]){p['ai_'+q.id]=vars[q.id]??null;extraKeys.add('ai_'+q.id)}});
+   const baseKeys=['participant_code','participant_id','study','training_domain','training_type','questionnaire_version','time_pressure','time_limit_ms','material_version','task_scale_points','recruitment_batch','mode','started_at','training_duration_ms','completion_status','completed_at','sex','age','education','quiz_1','quiz_2','quiz_3','quiz_4','quiz_5',...extraKeys];
    const taskFields=['adoption_score','response_time_ms','response_time_seconds','timeout','missing','task_position','server_elapsed_ms','task_presented_at','advice_fully_visible_at','client_submitted_at','server_saved_at','advice_correctness','primary_outcome'];
    const taskIds=[...new Set<string>([...rows.map(r=>r.task_id),...people.flatMap((p,i)=>participantMaterial(snapshots[i],p).tasks.map((t:any)=>t.task_id))])];
    const headers=[...baseKeys,...taskIds.flatMap(id=>taskFields.map(f=>id+'_'+f))];
@@ -128,7 +128,7 @@ async function handle(req:Request){try{
  const p:any=await DB.prepare('SELECT * FROM participants WHERE participant_id=? AND token_hash=?').bind(b.participant_id,await hash(b.token)).first();if(!p)fail('会话凭据无效',401);
  const snapshot=await packageFor(DB,p.material_version);const tasks=participantMaterial(snapshot,p).tasks;
  const answers:any=(await DB.prepare('SELECT * FROM responses WHERE participant_id=? ORDER BY task_position').bind(p.participant_id).all()).results;
- if(b.action==='resume')return json({participant:{...p,participant_code:await codeFor(DB,p.participant_id),token_hash:undefined},answers,materials:p.group_id&&snapshot.studies?snapshot.studies[p.study]:snapshot.materials,demographics:snapshot.demographics,aiVariables:snapshot.aiVariables||[],instructions:instructionsFor(snapshot,p.study)});
+ if(b.action==='resume')return json({participant:{...p,participant_code:await codeFor(DB,p.participant_id),token_hash:undefined},answers,materials:p.group_id&&snapshot.studies?snapshot.studies[p.study]:snapshot.materials,demographics:snapshot.demographics,aiVariables:snapshot.aiVariables||[],taskScalePoints:taskScalePoints(snapshot),instructions:instructionsFor(snapshot,p.study)});
  if(b.action==='consent'){if(p.completion_status==='entry')await DB.prepare("UPDATE participants SET completion_status='training' WHERE participant_id=? AND completion_status='entry'").bind(p.participant_id).run();return json({ok:true})}
  if(b.action==='training'){
   if(p.completion_status==='entry')fail('请先阅读并同意参与说明');

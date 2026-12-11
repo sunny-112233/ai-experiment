@@ -127,7 +127,7 @@
   {
     "field": "adoption_score",
     "label": "采纳评分",
-    "coding": "1至7；超时为空，不能按0分处理"
+    "coding": "按该被试材料版本计分；task_scale_points=6时为1—6（1—3偏向不采纳、4—6偏向采纳），旧七点版本为1—7；超时为空，不能按0分处理"
   },
   {
     "field": "response_time_ms",
@@ -178,5 +178,10 @@
     "field": "primary_outcome",
     "label": "是否纳入主要指标",
     "coding": "1=纳入；0=不纳入；空=待确定，按被试绑定的材料版本记录"
+  },
+  {
+    "field": "task_scale_points",
+    "label": "AI建议任务评分点数",
+    "coding": "6=六点计分；7=旧七点计分；依据被试锁定的材料版本，历史分值不换算"
   }
 ]

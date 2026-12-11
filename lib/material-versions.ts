@@ -22,6 +22,7 @@ export function validatePackage(p:any){
  const text=(s:any,max:number,label:string)=>{if(typeof s!=='string'||!s.trim()||s.length>max)fail(label+'不能为空且不能超长')};
  const options=(items:any,label:string)=>{if(!Array.isArray(items)||!items.length||items.length>30)fail(label+'选项数量无效');items.forEach((o:any)=>text(o,2000,label));if(new Set(items).size!==items.length)fail(label+'选项不能重复')};
  if(!p||typeof p!=='object'||!p.materials)fail('材料结构不完整');
+ if(p.taskScalePoints!==undefined&&![6,7].includes(p.taskScalePoints))fail('AI建议任务计分只能为六点或七点');
  const sets=[p.materials,...(p.studies?Object.values(p.studies):[])];
  if(p.studies&&[1,2,3].some(i=>!p.studies[i]))fail('需保留三个研究的材料');
  for(const set of sets as any[]){for(const key of ['basicA','basicB','expertA','expertB']){
