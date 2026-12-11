@@ -46,11 +46,24 @@ async function handle(req:Request){try{
  if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)fail('请求来源无效',403);
  if(Number(req.headers.get('content-length')||0)>131072)fail('请求过大',413);
  const raw=await req.text();if(raw.length>131072)fail('请求过大',413);const b=JSON.parse(raw);
- if(b.action==='create'){
-  const token=crypto.randomUUID()+crypto.randomUUID();const pid='P_'+crypto.randomUUID();
+ if(b.action==='create'||b.action==='restart'){
+  let previous:any=null,restarted:any=null;
+  if(b.action==='restart'&&(typeof b.restart_id!=='string'||!/^[-a-f0-9]{36}$/.test(b.restart_id)))fail('重新开始请求无效');
+  const token=b.action==='restart'?await hash('restart-token:'+b.token+':'+b.restart_id):crypto.randomUUID()+crypto.randomUUID();const pid=b.action==='restart'?'P_'+await hash('restart-participant:'+b.participant_id+':'+b.restart_id):'P_'+crypto.randomUUID();
+  if(b.action==='restart'){
+   if(typeof b.participant_id!=='string'||typeof b.token!=='string')fail('缺少会话凭据',401);
+   if(DB.dialect==='postgres')await DB.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?,0))').bind('participant:'+b.participant_id).first();
+   previous=await DB.prepare('SELECT * FROM participants WHERE participant_id=? AND token_hash=?'+(DB.dialect==='postgres'?' FOR UPDATE':'')).bind(b.participant_id,await hash(b.token)).first();
+   if(!previous){
+    restarted=await DB.prepare('SELECT * FROM participants WHERE participant_id=? AND token_hash=?').bind(pid,await hash(token)).first();
+    if(!restarted)fail('原测验已失效，请刷新页面',401);
+    return json({participant_id:pid,participant_code:await codeFor(DB,pid),token,instructions:instructionsFor(await packageFor(DB,restarted.material_version),restarted.study)});
+   }
+   if(previous.completion_status==='completed')fail('已完成的测验不能通过重新开始删除',409);
+  }
   const active=await activePackage(DB);
   const recruitment=await recruitmentState(DB);
-  const available=recruitment.groups.filter((g:any)=>recruitment.enabled.includes(g.id));
+  const available=recruitment.groups.filter((g:any)=>recruitment.enabled.includes(g.id)).map((g:any)=>({...g,allocated:Math.max(0,g.allocated-(previous?.group_id===g.id&&previous.recruitment_batch===RECRUITMENT_BATCH&&previous.mode==='formal'?1:0))}));
   if(!available.length)fail('当前暂未开放参与',409);
   const minimum=Math.min(...available.map((g:any)=>g.allocated));
   const candidates=available.filter((g:any)=>g.allocated===minimum);  const group=candidates[Math.floor(Math.random()*candidates.length)];
@@ -61,7 +74,9 @@ async function handle(req:Request){try{
    await DB.prepare('INSERT OR IGNORE INTO material_versions(version_id,payload,published_at) VALUES (?,?,?)').bind(version,JSON.stringify(editablePackage(active.package)),new Date().toISOString()).run();
   }
   await DB.prepare('INSERT INTO participants (participant_id,token_hash,study,training_domain,training_type,questionnaire_version,material_key,time_pressure,time_limit_ms,material_version,recruitment_batch,mode,started_at,completion_status,group_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(pid,await hash(token),group.study,group.material.endsWith('A')?'medical':'outdoor',group.material.startsWith('expert')?'professional':'common_sense',group.material.slice(-1),group.material,group.pressure,group.pressure==='high'?30000:null,version,RECRUITMENT_BATCH,'formal',new Date().toISOString(),'entry',group.id).run();
-  return json({participant_id:pid,participant_code:await codeFor(DB,pid),token,instructions:instructionsFor(active.package,group.study)});
+  const participant_code=await codeFor(DB,pid);
+  if(previous)await DB.batch(['responses','task_starts','participant_codes','participants'].map(table=>DB.prepare('DELETE FROM '+table+' WHERE participant_id=?').bind(previous.participant_id)));
+  const response=json({participant_id:pid,participant_code,token,instructions:instructionsFor(active.package,group.study)});if(previous)response.headers.set('X-Backup-Trigger','experiment-restarted');return response;
  }
  if(b.action==='recruitment-load'||b.action==='recruitment-save'){
   if(!await checkAdmin(env,b.admin_token))fail('后台访问口令错误',403);

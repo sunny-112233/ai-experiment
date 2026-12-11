@@ -12,7 +12,7 @@ export async function withRequest(req:Request,handle:(r:Request)=>Promise<Respon
  if(path==='/api/experiment'){
   const raw=await req.clone().text();if(raw.length>131072)return Response.json({error:'请求过大'},{status:413});let b:any;try{b=JSON.parse(raw)}catch{return Response.json({error:'请求格式错误'},{status:400})}
   const adminMutation=b.action==='admin'&&b.delete_participant_ids!==undefined;
-  if(b.action==='admin'&&!adminMutation)response=await handle(req);else response=await env.DB.atomic(['create','recruitment-save','recruitment-load'].includes(b.action)||adminMutation?'experiment-allocation':'participant:'+String(b.participant_id),()=>handle(req));
+  if(b.action==='admin'&&!adminMutation)response=await handle(req);else response=await env.DB.atomic(['create','restart','recruitment-save','recruitment-load'].includes(b.action)||adminMutation?'experiment-allocation':'participant:'+String(b.participant_id),()=>handle(req));
  }else if(path==='/api/materials')response=await env.DB.atomic('material-publication',()=>handle(req));else response=await handle(req);
  const trigger=response.headers.get('X-Backup-Trigger');if(response.ok&&trigger){waitUntil(createBackup(env,trigger,false).catch(()=>console.error('Automatic backup failed; check backup history.')))}return response;
 }
